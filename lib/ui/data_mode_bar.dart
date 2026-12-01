@@ -68,7 +68,6 @@ class _DataModeBarState extends State<DataModeBar> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     return Wrap(
-      alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 8,
       runSpacing: 4,

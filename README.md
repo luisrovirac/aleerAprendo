@@ -60,6 +60,8 @@ El contenido está en las tablas `learn_groups` y `learn_items` (progreso en `le
 - **Escucha flexible:** acepta pronunciaciones aproximadas (b/v, c/k, "p" por "pe"…).
 - **Botones de ayudante ✔/✘:** un adulto valida a mano. Si no hay micrófono, salen siempre.
 - **¿Cómo le llamamos?:** con el trato del tema ("Alteza", "Equipo"…) o por su nombre ("Sofía, ¿qué dice?").
+- **Avanzar automáticamente:** al terminar una lección se abre la siguiente; al terminar un juego se pasa a la siguiente modalidad (sílaba → palabra completa → escucha y elige → menú). Desactivado por defecto.
+- **Voz:** elegir la predeterminada del sistema o alguna de las voces instaladas (las de español primero), con botón «Probar voz». Se guarda en el perfil. En Android/web el motor no informa del género: se muestra cuando se deduce del nombre de la voz. La B del abecedario se dice «be» con una voz en español.
 - **Gestionar temas:** crear, editar y borrar temas desde el perfil (pide la contraseña de admin).
 
 ## Datos
@@ -80,10 +82,34 @@ TEST_DATABASE_URL="postgresql://postgres:PASS@localhost:5432/a_leer_aprendo_test
 
 ### Desplegar en el servidor
 
-1. Crea la base de datos en el PostgreSQL del servidor.
-2. Copia el proyecto (necesita `server/` y `packages/aleer_core/`), crea `server/.env` con el `DATABASE_URL` del servidor (`?sslmode=require` si usa SSL), un `ADMIN_TOKEN_SECRET` largo y `CORS_ORIGIN` con el dominio de la web.
-3. `cd server && dart pub get && dart compile exe bin/server.dart -o aleer-api` y ejecuta `./aleer-api` (con systemd, pm2, etc.), detrás de un proxy con HTTPS (nginx/Caddy).
-4. Compila la app con `--dart-define=API_URL=https://tu-dominio-api`.
+La API va en el servidor Linux (PM2 + túnel de Cloudflare). Se compila en el PC: el servidor no necesita Dart.
+
+**Una sola vez**, en el servidor:
+
+```bash
+sudo -u postgres createuser --pwprompt aleer
+sudo -u postgres createdb -O aleer a_leer_aprendo
+mkdir -p ~/projects/aleer-api && cd ~/projects/aleer-api
+openssl rand -hex 32        # para ADMIN_TOKEN_SECRET
+nano .env && chmod 600 .env
+```
+
+```bash
+DATABASE_URL=postgresql://aleer:CLAVE@127.0.0.1:5432/a_leer_aprendo?sslmode=disable
+HOST=127.0.0.1
+PORT=8085
+ADMIN_PASSWORD=UNA_CLAVE_LARGA
+ADMIN_TOKEN_SECRET=LO_QUE_DIO_OPENSSL
+CORS_ORIGIN=https://TU-SITIO.netlify.app
+```
+
+`ADMIN_PASSWORD` solo cuenta al crear la base de datos. En Cloudflare Zero Trust → Networks → Tunnels → tu túnel → Public Hostnames, añade `aleer-api.devsax.site` → `HTTP` → `127.0.0.1:8085`.
+
+**Cada vez**, en el PC: `.\server\deploy\deploy.ps1 -Server luis@IP_DEL_SERVIDOR`. Comprueba `https://aleer-api.devsax.site/health`.
+
+### Publicar la web en Netlify
+
+`flutter build web --release` y sube `build/web`. En release la app usa `productionApiUrl` (`lib/config.dart`).
 
 ## Panel de administración (🔒 en la pantalla inicial)
 

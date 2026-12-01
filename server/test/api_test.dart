@@ -50,6 +50,8 @@ void main() {
     expect((await call('GET', 'themes') as List).length, 4);
     expect((await call('GET', 'words') as List).length, 22);
     expect(await call('GET', 'users'), isEmpty);
+    final items = await call('GET', 'learn/items?group=l-a') as List;
+    expect(items.singleWhere((i) => i['text'] == 'b')['speech'], 'be');
   });
 
   test('los usuarios persisten (con foto) y el progreso también', () async {
@@ -58,6 +60,9 @@ void main() {
       'name': 'Ana',
       'theme_id': themes[0]['id'],
       'photo': base64Encode([1, 2, 3]),
+      'auto_advance': 1,
+      'tts_voice_name': 'Microsoft Aria',
+      'tts_voice_locale': 'es-ES',
     }))['id'];
     // Simula reiniciar: nueva conexión al mismo PostgreSQL.
     await store.close();
@@ -67,6 +72,9 @@ void main() {
     final users = await call('GET', 'users') as List;
     expect(users.single['name'], 'Ana');
     expect(base64Decode(users.single['photo']), [1, 2, 3]);
+    expect(users.single['auto_advance'], 1);
+    expect(users.single['tts_voice_name'], 'Microsoft Aria');
+    expect(users.single['tts_voice_locale'], 'es-ES');
 
     final words = await call('GET', 'words') as List;
     await call('POST', 'users/$id/progress', {

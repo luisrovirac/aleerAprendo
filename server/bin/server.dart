@@ -57,7 +57,10 @@ Future<void> main() async {
 
   final Store store;
   try {
-    store = await Store.open(url);
+    final pass = env['ADMIN_PASSWORD'] ?? '';
+    store = pass.isEmpty
+        ? await Store.open(url)
+        : await Store.open(url, adminPassword: pass);
   } catch (e) {
     stderr.writeln('No se pudo conectar a PostgreSQL ($e).');
     stderr.writeln(
@@ -67,12 +70,19 @@ Future<void> main() async {
   }
   final handler = const Pipeline()
       .addMiddleware(logRequests())
-      .addMiddleware(cors(env['CORS_ORIGIN'] ?? '*'))
+      .addMiddleware(
+        // El navegador compara el origen exacto: sin barra final.
+        cors((env['CORS_ORIGIN'] ?? '*').replaceFirst(RegExp(r'/+$'), '')),
+      )
       .addMiddleware(_errors())
       .addHandler(buildApi(store, AdminTokens(secret)));
 
   final port = int.parse(env['PORT'] ?? '8085');
-  final server = await io.serve(handler, InternetAddress.anyIPv4, port);
+  final server = await io.serve(
+    handler,
+    env['HOST'] ?? InternetAddress.anyIPv4,
+    port,
+  );
   stdout.writeln(
     'API "A leer aprendo" en http://${server.address.host}:${server.port}',
   );

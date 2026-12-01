@@ -6,6 +6,107 @@ import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+/// Voz disponible en el dispositivo o el navegador.
+///
+/// Android y web no informan del género de la voz; se deduce del nombre cuando
+/// es posible y, si no, se muestra solo el nombre para que se pueda probar.
+class TtsVoice {
+  final String name;
+  final String locale;
+  final String? gender;
+
+  const TtsVoice({required this.name, required this.locale, this.gender});
+
+  static const _femaleNames = [
+    'female',
+    'femenina',
+    'mujer',
+    'woman',
+    'girl',
+    'aria',
+    'zira',
+    'hazel',
+    'jenny',
+    'samantha',
+    'karen',
+    'moira',
+    'tessa',
+    'victoria',
+    'elvira',
+    'helena',
+    'lucia',
+    'lucía',
+    'sonia',
+    'paulina',
+    'monica',
+    'mónica',
+    'sara',
+    'sofia',
+    'sofía',
+    'vega',
+  ];
+  static const _maleNames = [
+    'male',
+    'masculina',
+    'hombre',
+    'man',
+    'boy',
+    'alvaro',
+    'álvaro',
+    'david',
+    'mark',
+    'daniel',
+    'jorge',
+    'carlos',
+    'diego',
+    'pablo',
+    'juan',
+    'gabriel',
+    'ruben',
+    'rubén',
+    'paul',
+    'ryan',
+    'george',
+  ];
+
+  /// Solo se ofrecen voces de español de España en la configuración.
+  bool get isSpanishSpain =>
+      locale.toLowerCase().replaceAll('_', '-') == 'es-es';
+
+  /// 'femenina' / 'masculina' o null si el sistema no lo dice y el nombre
+  /// no da pistas.
+  String? get genderLabel {
+    final g = gender?.toLowerCase().trim();
+    if (g == 'male' || g == 'masculino' || g == 'masculina') return 'masculina';
+    if (g == 'female' || g == 'femenino' || g == 'femenina') return 'femenina';
+    final n = name.toLowerCase();
+    if (_femaleNames.any(n.contains)) return 'femenina';
+    if (_maleNames.any(n.contains)) return 'masculina';
+    return null;
+  }
+
+  String get label {
+    final g = genderLabel;
+    return g == null ? '$name ($locale)' : '$name ($locale) · $g';
+  }
+
+  Map<String, String> get platformMap => {'name': name, 'locale': locale};
+
+  static TtsVoice? fromMap(Object? value) {
+    if (value is! Map) return null;
+    final name = value['name']?.toString();
+    if (name == null || name.isEmpty) return null;
+    final locale =
+        value['locale']?.toString() ?? value['lang']?.toString() ?? '';
+    final gender = value['gender']?.toString();
+    return TtsVoice(
+      name: name,
+      locale: locale,
+      gender: (gender == null || gender.isEmpty) ? null : gender,
+    );
+  }
+}
+
 /// Voz de la app (TTS) y reconocimiento de lo que dice el niño (STT).
 class SpeechService {
   final FlutterTts _tts = FlutterTts();
@@ -17,16 +118,74 @@ class SpeechService {
   String? _localeId;
   Completer<List<String>?>? _pending;
 
+  /// Voz elegida en el perfil actual (vacía = predeterminada en español).
+  String _voiceName = '';
+  String _voiceLocale = '';
+
+  void setVoicePreference(String name, String locale) {
+    final n = name.trim();
+    final l = locale.trim();
+    if (_voiceName == n && _voiceLocale == l) return;
+    _voiceName = n;
+    _voiceLocale = l;
+    _ttsReady = false; // se reaplica la próxima vez que se hable
+  }
+
+  /// Voces es-ES que ofrece el motor (se descartan las demás).
+  Future<List<TtsVoice>> availableVoices() async {
+    try {
+      final voices = await _tts.getVoices as List?;
+      if (voices == null) return const [];
+      final out = <TtsVoice>[];
+      for (final v in voices) {
+        final voice = TtsVoice.fromMap(v);
+        if (voice != null && voice.isSpanishSpain) out.add(voice);
+      }
+      out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return out;
+    } catch (e) {
+      debugPrint('No se pudieron leer las voces: $e');
+      return const [];
+    }
+  }
+
+  /// Prueba una voz sin dejarla puesta si después no se guarda el perfil.
+  Future<void> previewVoice(TtsVoice voice, String text) async {
+    try {
+      await _initTts();
+      await _tts.setLanguage(voice.locale.isEmpty ? 'es-ES' : voice.locale);
+      await _tts.setVoice(voice.platformMap);
+      await _tts.speak(text).timeout(const Duration(seconds: 12));
+    } catch (e) {
+      debugPrint('Error al probar la voz: $e');
+    } finally {
+      _ttsReady = false;
+      await _initTts();
+    }
+  }
+
   Future<void> _initTts() async {
     if (_ttsReady) return;
     _ttsReady = true;
     try {
       await _tts.awaitSpeakCompletion(true);
-      await _tts.setLanguage('es-ES');
+      await _applyVoice();
       await _tts.setSpeechRate(kIsWeb ? 0.85 : 0.45);
       await _tts.setPitch(1.1);
     } catch (e) {
       debugPrint('TTS no disponible: $e');
+    }
+  }
+
+  /// En web, setLanguage elige la primera voz del idioma: la voz concreta se
+  /// aplica después. Así una voz en español dice "be" y no "bi" en inglés.
+  Future<void> _applyVoice() async {
+    final locale = _voiceName.isEmpty || _voiceLocale.isEmpty
+        ? 'es-ES'
+        : _voiceLocale;
+    await _tts.setLanguage(locale);
+    if (_voiceName.isNotEmpty) {
+      await _tts.setVoice({'name': _voiceName, 'locale': locale});
     }
   }
 

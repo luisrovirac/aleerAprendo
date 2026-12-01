@@ -15,9 +15,7 @@ Future<void> openThemesManager(BuildContext context) async {
   if (!wasAdmin) {
     final ok = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => const AdminLoginScreen(returnOnSuccess: true),
-      ),
+      MaterialPageRoute(builder: (_) => const AdminLoginScreen()),
     );
     if (ok != true || !context.mounted) return;
   }
@@ -49,7 +47,9 @@ class ThemesScreen extends StatelessWidget {
 
 /// Lista de temas (también es la pestaña "Temas" del panel de admin).
 class ThemeList extends StatelessWidget {
-  const ThemeList({super.key});
+  /// Dentro de la página con scroll del panel de administración.
+  final bool embedded;
+  const ThemeList({super.key, this.embedded = false});
 
   Future<void> _delete(BuildContext context, ThemeDef t) async {
     final app = context.read<AppState>();
@@ -73,7 +73,9 @@ class ThemeList extends StatelessWidget {
   Widget build(BuildContext context) {
     final themes = context.watch<AppState>().themes;
     return ListView(
-      padding: const EdgeInsets.only(bottom: 88),
+      shrinkWrap: embedded,
+      physics: embedded ? const NeverScrollableScrollPhysics() : null,
+      padding: EdgeInsets.only(bottom: embedded ? 0 : 88),
       children: [
         for (final t in themes)
           ListTile(

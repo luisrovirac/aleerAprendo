@@ -26,7 +26,8 @@ const _columns = {
   ],
   'users': [
     'name', 'photo', 'theme_id', 'letter_case', 'error_mode', //
-    'image_mode', 'flexible', 'helper_buttons', 'address_mode',
+    'image_mode', 'flexible', 'helper_buttons', 'address_mode', //
+    'auto_advance', 'tts_voice_name', 'tts_voice_locale',
   ],
   'words': [
     'text',
@@ -46,15 +47,19 @@ class Store {
   final Pool pool;
   Store(this.pool);
 
-  static Future<Store> open(String url) async {
+  /// [adminPassword]: contraseña del administrador si aún no existe ninguno.
+  static Future<Store> open(
+    String url, {
+    String adminPassword = defaultAdminPassword,
+  }) async {
     final store = Store(Pool.withUrl(url));
-    await store._migrate();
+    await store._migrate(adminPassword);
     return store;
   }
 
   Future<void> close() => pool.close();
 
-  Future<void> _migrate() async {
+  Future<void> _migrate(String adminPassword) async {
     await pool.runTx((s) async {
       await s.execute('''
         CREATE TABLE IF NOT EXISTS themes(
@@ -82,7 +87,10 @@ class Store {
           image_mode INTEGER NOT NULL DEFAULT 0,
           flexible INTEGER NOT NULL DEFAULT 1,
           helper_buttons INTEGER NOT NULL DEFAULT 0,
-          address_mode INTEGER NOT NULL DEFAULT 0
+          address_mode INTEGER NOT NULL DEFAULT 0,
+          auto_advance INTEGER NOT NULL DEFAULT 0,
+          tts_voice_name TEXT NOT NULL DEFAULT '',
+          tts_voice_locale TEXT NOT NULL DEFAULT ''
         )''');
       await s.execute('''
         CREATE TABLE IF NOT EXISTS words(
@@ -155,6 +163,15 @@ class Store {
       await s.execute(
         'ALTER TABLE users ADD COLUMN IF NOT EXISTS address_mode INTEGER NOT NULL DEFAULT 0',
       );
+      await s.execute(
+        'ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_advance INTEGER NOT NULL DEFAULT 0',
+      );
+      await s.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS tts_voice_name TEXT NOT NULL DEFAULT ''",
+      );
+      await s.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS tts_voice_locale TEXT NOT NULL DEFAULT ''",
+      );
       // Temas iniciales antiguos: el trato pasa de la frase a `{trato}`.
       for (final (name, title, column, before, after) in seedThemeUpgrades) {
         await s.execute(
@@ -204,6 +221,11 @@ class Store {
           for (final i in learnSeed.items) i.toMap(),
         ]);
       }
+      // La B se decía "bi" en bases antiguas; el contenido inicial ya es "be".
+      await s.execute(
+        "UPDATE learn_items SET speech = 'be', accept = 'be larga|be grande' "
+        "WHERE text = 'b' AND group_key = 'l-a' AND is_word = 0",
+      );
       final admins = await s.execute('SELECT COUNT(*) FROM admins');
       if (admins.first[0] == 0) {
         final salt = _newSalt();
@@ -212,7 +234,7 @@ class Store {
           parameters: {
             'u': defaultAdminUser,
             's': salt,
-            'h': _hash(salt, defaultAdminPassword),
+            'h': _hash(salt, adminPassword),
           },
         );
       }
@@ -535,9 +557,18 @@ class Store {
   Future<sync.SyncResult> importSync(
     Map<String, Object?> snapshot, {
     required bool content,
-  }) => pool.runTx(
-    (s) => sync.importSnapshot(_PgSync(s), snapshot, content: content),
-  );
+  }) => pool.runTx((s) async {
+    final result = await sync.importSnapshot(
+      _PgSync(s),
+      snapshot,
+      content: content,
+    );
+    await s.execute(
+      "UPDATE learn_items SET speech = 'be', accept = 'be larga|be grande' "
+      "WHERE text = 'b' AND group_key = 'l-a' AND is_word = 0",
+    );
+    return result;
+  });
 }
 
 class _PgSync implements sync.SyncBackend {

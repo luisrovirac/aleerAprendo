@@ -77,6 +77,7 @@ class _ChooseGameScreenState extends State<ChooseGameScreen> {
 
   Future<void> _tap(Word w) async {
     if (_success) return;
+    final navigator = Navigator.of(context);
     final t = ++_token;
     if (w.id != _word.id) {
       _errors++;
@@ -103,6 +104,12 @@ class _ChooseGameScreenState extends State<ChooseGameScreen> {
     if (_idx + 1 >= _words.length) {
       setState(() => _finishedAll = true);
       _burst.currentState?.fire(count: 40);
+      if (_app.user?.autoAdvance == true) {
+        Future.delayed(const Duration(milliseconds: 1200), () {
+          if (_stale(t)) return;
+          navigator.pop(true);
+        });
+      }
     } else {
       _idx++;
       _startWord();

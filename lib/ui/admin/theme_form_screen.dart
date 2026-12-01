@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
 import '../../state/app_state.dart';
+import '../../theme/app_colors.dart';
 import '../widgets.dart';
 
 const _palette = <int>[
@@ -130,7 +131,9 @@ class _ThemeFormScreenState extends State<ThemeFormScreen> {
                     color: Color(c),
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: c == value ? Colors.black : Colors.black12,
+                      color: c == value
+                          ? context.colors.text
+                          : context.colors.border,
                       width: c == value ? 3 : 1,
                     ),
                   ),

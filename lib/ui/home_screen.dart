@@ -3,15 +3,43 @@ import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../state/app_state.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import 'app_card.dart';
 import 'choose_game_screen.dart';
-import 'learn_map_screen.dart';
+import 'page_header.dart';
 import 'read_game_screen.dart';
-import 'user_editor_screen.dart';
 import 'widgets.dart';
 
-/// Menú del niño: elige modalidad de juego.
+/// Abre un juego de palabras a pantalla completa. Con avance automático,
+/// encadena las modalidades en orden hasta la última.
+Future<void> playWords(BuildContext context, GameMode mode) async {
+  final app = context.read<AppState>();
+  final navigator = Navigator.of(context, rootNavigator: true);
+  for (final m in GameMode.values.skip(mode.index)) {
+    final next = await navigator.push<bool>(
+      MaterialPageRoute(
+        builder: (_) => switch (m) {
+          GameMode.syllables => const ReadGameScreen(wholeWord: false),
+          GameMode.wholeWord => const ReadGameScreen(wholeWord: true),
+          GameMode.listenChoose => const ChooseGameScreen(),
+        },
+      ),
+    );
+    if (next != true || app.user?.autoAdvance != true) return;
+  }
+}
+
+/// Inicio del niño: su progreso y todas las actividades.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    required this.onSection,
+    required this.onSettings,
+  });
+
+  final ValueChanged<LearnSection> onSection;
+  final VoidCallback onSettings;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -22,6 +50,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _total = 0;
   Map<LearnSection, int> _learnDone = {};
   Map<LearnSection, int> _learnTotal = {};
+  bool _failed = false;
 
   @override
   void initState() {
@@ -33,238 +62,259 @@ class _HomeScreenState extends State<HomeScreen> {
     final app = context.read<AppState>();
     final user = app.user;
     if (user == null) return;
-    final done = await app.db.progressCounts(user.id!);
-    final total = (await app.db.words(onlyActive: true)).length;
-    final groups = await app.db.learnGroups();
-    final section = {for (final g in groups) g.key: g.section};
-    final learnTotal = <LearnSection, int>{};
-    for (final g in groups) {
-      learnTotal[g.section] = (learnTotal[g.section] ?? 0) + g.itemCount;
-    }
-    final learnDone = <LearnSection, int>{};
-    for (final k in await app.db.learnCompleted(user.id!)) {
-      final s = section[LearnItem.groupOf(k)];
-      if (s != null) learnDone[s] = (learnDone[s] ?? 0) + 1;
-    }
-    if (mounted) {
+    try {
+      final done = await app.db.progressCounts(user.id!);
+      final total = (await app.db.words(onlyActive: true)).length;
+      final groups = await app.db.learnGroups();
+      final section = {for (final g in groups) g.key: g.section};
+      final learnTotal = <LearnSection, int>{};
+      for (final g in groups) {
+        learnTotal[g.section] = (learnTotal[g.section] ?? 0) + g.itemCount;
+      }
+      final learnDone = <LearnSection, int>{};
+      for (final k in await app.db.learnCompleted(user.id!)) {
+        final s = section[LearnItem.groupOf(k)];
+        if (s != null) learnDone[s] = (learnDone[s] ?? 0) + 1;
+      }
+      if (!mounted) return;
       setState(() {
         _learnDone = learnDone;
         _learnTotal = learnTotal;
         _done = done;
         _total = total;
+        _failed = false;
       });
+    } catch (e) {
+      debugPrint('No se pudo cargar el progreso: $e');
+      if (mounted) setState(() => _failed = true);
     }
   }
 
   Future<void> _play(GameMode mode) async {
-    final Widget screen = switch (mode) {
-      GameMode.syllables => const ReadGameScreen(wholeWord: false),
-      GameMode.wholeWord => const ReadGameScreen(wholeWord: true),
-      GameMode.listenChoose => const ChooseGameScreen(),
-    };
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-    _load();
+    await playWords(context, mode);
+    if (mounted) _load();
   }
+
+  Widget _hero(AppUser user, ThemeDef theme) {
+    final done =
+        _learnDone.values.fold(0, (a, b) => a + b) +
+        _done.values.fold(0, (a, b) => a + b);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.card),
+      child: SizedBox(
+        height: 132,
+        child: ThemedBackground(
+          theme: theme,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              children: [
+                Avatar(
+                  photo: user.photo,
+                  name: user.name,
+                  size: 76,
+                  color: Color(theme.accent),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '¡Vamos a leer!',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          color: Color(theme.accent),
+                        ),
+                      ),
+                      Text(
+                        done == 1 ? '⭐ 1 logro' : '⭐ $done logros',
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                    ],
+                  ),
+                ),
+                Mascot(emoji: theme.emoji, size: 48),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(
+    String emoji,
+    String title,
+    String subtitle,
+    int done,
+    int total,
+    String unit,
+    VoidCallback onTap,
+  ) {
+    final c = context.colors;
+    final text = Theme.of(context).textTheme;
+    return AppCard(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.primarySoft,
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                ),
+                child: Text(emoji, style: const TextStyle(fontSize: 28)),
+              ),
+              const Spacer(),
+              Icon(Icons.arrow_forward, size: 16, color: c.textMuted),
+            ],
+          ),
+          const Spacer(),
+          Text(title, style: text.titleLarge),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            value: total == 0 ? 0 : (done / total).clamp(0, 1).toDouble(),
+          ),
+          const SizedBox(height: 6),
+          Text('$done de $total $unit', style: text.bodySmall),
+        ],
+      ),
+    );
+  }
+
+  Widget _word(GameMode m, String emoji, String title, String subtitle) =>
+      _card(
+        emoji,
+        title,
+        subtitle,
+        _done[m] ?? 0,
+        _total,
+        'palabras',
+        () => _play(m),
+      );
+
+  Widget _learn(LearnSection s, String emoji, String title, String subtitle) =>
+      _card(
+        emoji,
+        title,
+        subtitle,
+        _learnDone[s] ?? 0,
+        _learnTotal[s] ?? 0,
+        'logrados',
+        () => widget.onSection(s),
+      );
+
+  /// Tres tarjetas por fila en escritorio; una en móvil.
+  Widget _grid(String title, List<Widget> cards) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 28, bottom: 12),
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      ),
+      LayoutBuilder(
+        builder: (context, box) {
+          const gap = 16.0;
+          final cols = box.maxWidth >= 640 ? 3 : 1;
+          final w = (box.maxWidth - gap * (cols - 1)) / cols;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final c in cards) SizedBox(width: w, height: 212, child: c),
+            ],
+          );
+        },
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final user = app.user;
     if (user == null) return const SizedBox.shrink();
-    final theme = app.theme;
-    final accent = Color(theme.accent);
-
-    Widget baseCard({
-      required String emoji,
-      required String title,
-      required String subtitle,
-      required int done,
-      required int total,
-      required String unit,
-      required VoidCallback onTap,
-    }) {
-      return SizedBox(
-        width: 300,
-        child: Material(
-          color: Colors.white.withValues(alpha: 0.92),
-          elevation: 4,
-          borderRadius: BorderRadius.circular(28),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(28),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  Text(emoji, style: const TextStyle(fontSize: 56)),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      color: accent,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(subtitle, textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      minHeight: 10,
-                      value: total == 0
-                          ? 0
-                          : (done / total).clamp(0, 1).toDouble(),
-                      color: accent,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text('$done de $total $unit'),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    Widget card(GameMode mode, String emoji, String title, String subtitle) =>
-        baseCard(
-          emoji: emoji,
-          title: title,
-          subtitle: subtitle,
-          done: _done[mode] ?? 0,
-          total: _total,
-          unit: 'palabras',
-          onTap: () => _play(mode),
-        );
-
-    Widget learnCard(LearnSection s, String emoji, String title, String sub) =>
-        baseCard(
-          emoji: emoji,
-          title: title,
-          subtitle: sub,
-          done: _learnDone[s] ?? 0,
-          total: _learnTotal[s] ?? 0,
-          unit: 'logrados',
-          onTap: () async {
-            await Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => LearnMapScreen(section: s)),
-            );
-            _load();
-          },
-        );
-
     return Scaffold(
-      body: ThemedBackground(
-        theme: theme,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Cambiar de perfil',
-                      icon: const Icon(Icons.arrow_back),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: 'Configuración',
-                      icon: const Icon(Icons.settings),
-                      onPressed: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => UserEditorScreen(user: user),
-                          ),
-                        );
-                        _load();
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Avatar(
-                    photo: user.photo,
-                    name: user.name,
-                    size: 84,
-                    color: accent,
-                  ),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      '¡Hola, ${user.name}!',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Mascot(emoji: theme.emoji, size: 60),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 16,
-                    runSpacing: 16,
-                    children: [
-                      learnCard(
-                        LearnSection.vowels,
-                        '🅰️',
-                        'Las vocales',
-                        'a, e, i, o, u',
-                      ),
-                      learnCard(
-                        LearnSection.letters,
-                        '🔤',
-                        'Las letras',
-                        'Todo el abecedario',
-                      ),
-                      learnCard(
-                        LearnSection.syllables,
-                        '🧩',
-                        'Las sílabas',
-                        'De las fáciles a las difíciles, con palabras',
-                      ),
-                      card(
-                        GameMode.syllables,
-                        '🗣️',
-                        'Sílaba a sílaba',
-                        'Lee cada sílaba y luego la palabra',
-                      ),
-                      card(
-                        GameMode.wholeWord,
-                        '📖',
-                        'Palabra completa',
-                        'Lee la palabra entera de una vez',
-                      ),
-                      card(
-                        GameMode.listenChoose,
-                        '👂',
-                        'Escucha y elige',
-                        'Escucha y toca la palabra correcta',
-                      ),
-                    ],
-                  ),
-                ),
+      body: ListView(
+        padding: pagePadding(context),
+        children: [
+          PageHeader(
+            title: 'Hola, ${user.name}',
+            subtitle: 'Elige una actividad para seguir aprendiendo.',
+            crumbs: const ['Aprende', 'Inicio'],
+            actions: [
+              OutlinedButton.icon(
+                onPressed: widget.onSettings,
+                icon: const Icon(Icons.settings_outlined, size: 18),
+                label: const Text('Configuración'),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 28),
+          _hero(user, app.theme),
+          if (_failed)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: OutlinedButton.icon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('No se pudo cargar el progreso. Reintentar'),
+              ),
+            ),
+          _grid('Aprende', [
+            _learn(LearnSection.vowels, '🅰️', 'Las vocales', 'a, e, i, o, u'),
+            _learn(
+              LearnSection.letters,
+              '🔤',
+              'Las letras',
+              'Todo el abecedario',
+            ),
+            _learn(
+              LearnSection.syllables,
+              '🧩',
+              'Las sílabas',
+              'De las fáciles a las difíciles, con palabras',
+            ),
+          ]),
+          _grid('Lee palabras', [
+            _word(
+              GameMode.syllables,
+              '🗣️',
+              'Sílaba a sílaba',
+              'Lee cada sílaba y luego la palabra',
+            ),
+            _word(
+              GameMode.wholeWord,
+              '📖',
+              'Palabra completa',
+              'Lee la palabra entera de una vez',
+            ),
+            _word(
+              GameMode.listenChoose,
+              '👂',
+              'Escucha y elige',
+              'Escucha y toca la palabra correcta',
+            ),
+          ]),
+        ],
       ),
     );
   }

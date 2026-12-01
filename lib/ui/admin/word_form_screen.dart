@@ -7,6 +7,7 @@ import '../../core/word_icons.dart';
 import '../../core/syllables.dart';
 import '../../models/models.dart';
 import '../../state/app_state.dart';
+import '../../theme/app_colors.dart';
 import '../widgets.dart';
 
 class WordFormScreen extends StatefulWidget {
@@ -140,7 +141,7 @@ class _WordFormScreenState extends State<WordFormScreen> {
                     height: 120,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      border: Border.all(color: Colors.black26),
+                      border: Border.all(color: context.colors.border),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: preview.hasPicture
@@ -261,7 +262,7 @@ class _IconPickerState extends State<IconPicker> {
                 const Spacer(),
                 Text(
                   '${results.length} iconos',
-                  style: const TextStyle(color: Colors.black54),
+                  style: TextStyle(color: context.colors.textSecondary),
                 ),
               ],
             ),

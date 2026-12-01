@@ -1,5 +1,5 @@
 import 'package:aleer_core/sync.dart' show SyncResult;
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 import '../data/database.dart';
 import '../data/repository.dart';
@@ -24,12 +24,14 @@ class AppState extends ChangeNotifier {
   final SpeechService speech;
 
   DataMode _mode;
+  ThemeMode _themeMode;
 
   AppState({
     required this.local,
     required this.remote,
     required this.speech,
     this._mode = DataMode.online,
+    this._themeMode = ThemeMode.system,
   });
 
   static const _modeKey = 'data_mode';
@@ -44,6 +46,25 @@ class AppState extends ChangeNotifier {
       (m) => m.name == s,
       orElse: () => fallback,
     );
+  }
+
+  static const _themeModeKey = 'theme_mode';
+
+  /// Apariencia elegida en este dispositivo.
+  static Future<ThemeMode> savedThemeMode(AppDatabase local) async {
+    final s = await local.setting(_themeModeKey);
+    return ThemeMode.values.firstWhere(
+      (m) => m.name == s,
+      orElse: () => ThemeMode.system,
+    );
+  }
+
+  ThemeMode get themeMode => _themeMode;
+
+  Future<void> setThemeMode(ThemeMode m) async {
+    _themeMode = m;
+    notifyListeners();
+    await local.setSetting(_themeModeKey, m.name);
   }
 
   DataMode get mode => _mode;
@@ -78,6 +99,7 @@ class AppState extends ChangeNotifier {
     logoutAdmin();
     _mode = m;
     user = null;
+    speech.setVoicePreference('', '');
     themes = newThemes;
     notifyListeners();
   }
@@ -132,12 +154,16 @@ class AppState extends ChangeNotifier {
 
   void selectUser(AppUser? u) {
     user = u;
+    speech.setVoicePreference(u?.ttsVoiceName ?? '', u?.ttsVoiceLocale ?? '');
     notifyListeners();
   }
 
   Future<void> saveUser(AppUser u) async {
     await db.saveUser(u);
-    if (user?.id == u.id) user = u;
+    if (user?.id == u.id) {
+      user = u;
+      speech.setVoicePreference(u.ttsVoiceName, u.ttsVoiceLocale);
+    }
     notifyListeners();
   }
 }

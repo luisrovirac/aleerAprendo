@@ -1,6 +1,9 @@
 import 'package:a_leer_aprendo/core/syllables.dart';
 import 'package:a_leer_aprendo/data/database.dart';
 import 'package:a_leer_aprendo/models/models.dart';
+import 'package:a_leer_aprendo/services/speech_service.dart';
+import 'package:a_leer_aprendo/ui/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -83,6 +86,62 @@ void main() {
     });
   });
 
+  group('configuración del perfil', () {
+    test('avance y voz por defecto', () {
+      final u = AppUser(name: 'Ana', themeId: 1);
+      expect(u.autoAdvance, isFalse);
+      expect(u.ttsVoiceName, isEmpty);
+      expect(u.ttsVoiceLocale, isEmpty);
+    });
+
+    test('el mapa conserva avance y voz', () {
+      final u = AppUser(
+        name: 'Ana',
+        themeId: 1,
+        autoAdvance: true,
+        ttsVoiceName: 'Microsoft Aria',
+        ttsVoiceLocale: 'es-ES',
+      );
+      final loaded = AppUser.fromMap(u.toMap());
+      expect(loaded.autoAdvance, isTrue);
+      expect(loaded.ttsVoiceName, 'Microsoft Aria');
+      expect(loaded.ttsVoiceLocale, 'es-ES');
+    });
+
+    test('solo se ofrecen voces es-ES', () {
+      bool offered(String locale) =>
+          TtsVoice.fromMap({'name': 'Voz', 'locale': locale})!.isSpanishSpain;
+      expect(offered('es-ES'), isTrue);
+      expect(offered('es-es'), isTrue);
+      expect(offered('es_ES'), isTrue);
+      expect(offered('es-MX'), isFalse);
+      expect(offered('es-419'), isFalse);
+      expect(offered('en-US'), isFalse);
+      expect(offered(''), isFalse);
+    });
+  });
+
+  group('interfaz', () {
+    testWidgets('Panel no oculta el Material de un SwitchListTile', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Panel(
+              child: SwitchListTile(
+                value: true,
+                onChanged: (_) {},
+                title: const Text('Avanzar automáticamente'),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('base de datos', () {
     late AppDatabase db;
     setUp(() async {
@@ -104,6 +163,27 @@ void main() {
         'ta',
       ]);
       expect((await db.themes()).length, 4);
+    });
+
+    test('la B del abecedario se dice "be"', () async {
+      final b = (await db.learnItems('l-a')).singleWhere((i) => i.text == 'b');
+      expect(b.speech, 'be');
+    });
+
+    test('avance automático y voz se guardan con el perfil', () async {
+      final themes = await db.themes();
+      final u = AppUser(
+        name: 'Ana',
+        themeId: themes.first.id!,
+        autoAdvance: true,
+        ttsVoiceName: 'Microsoft Álvaro',
+        ttsVoiceLocale: 'es-ES',
+      );
+      await db.saveUser(u);
+      final loaded = (await db.users()).single;
+      expect(loaded.autoAdvance, isTrue);
+      expect(loaded.ttsVoiceName, 'Microsoft Álvaro');
+      expect(loaded.ttsVoiceLocale, 'es-ES');
     });
 
     test('admin', () async {

@@ -219,9 +219,16 @@ class _LearnGameScreenState extends State<LearnGameScreen> {
       // Saltó alguna: las palabras esperan a que logre todas las sílabas.
       _start(_Phase.ask);
     } else {
-      _token++;
+      final t = ++_token;
       setState(() => _phase = _Phase.finished);
       if (_allDone) _burst.currentState?.fire(count: 40);
+      if (_allDone && widget.hasNext && _app.user?.autoAdvance == true) {
+        final navigator = Navigator.of(context);
+        Future.delayed(const Duration(milliseconds: 1200), () {
+          if (_stale(t)) return;
+          navigator.pop(true);
+        });
+      }
     }
   }
 
@@ -415,11 +422,19 @@ class _LearnGameScreenState extends State<LearnGameScreen> {
           ),
           const SizedBox(height: 16),
           if (_allDone && widget.hasNext)
-            FilledButton.icon(
-              onPressed: () => Navigator.pop(context, true),
-              icon: const Icon(Icons.arrow_forward),
-              label: const Text('Siguiente lección'),
-            ),
+            _app.user?.autoAdvance == true
+                ? const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Pasando a la siguiente lección…',
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                : FilledButton.icon(
+                    onPressed: () => Navigator.pop(context, true),
+                    icon: const Icon(Icons.arrow_forward),
+                    label: const Text('Siguiente lección'),
+                  ),
           TextButton.icon(
             onPressed: _allDone || _words.isEmpty
                 ? _present

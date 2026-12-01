@@ -28,12 +28,22 @@ class AppDatabase implements AppRepository {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onCreate: _create,
         onUpgrade: _upgrade,
       ),
     );
+    // La B se decía "bi" en bases antiguas; el contenido inicial ya es "be".
+    await _fixLetterB(db);
     return AppDatabase._(db);
+  }
+
+  /// Corrige el nombre de la B allí donde se guardó como "bi" (inglés).
+  static Future<void> _fixLetterB(Database db) async {
+    await db.rawUpdate(
+      "UPDATE learn_items SET speech = 'be', accept = 'be larga|be grande' "
+      "WHERE text = 'b' AND group_key = 'l-a' AND is_word = 0",
+    );
   }
 
   static Future<void> _upgrade(Database db, int from, int to) async {
@@ -59,6 +69,17 @@ class AppDatabase implements AppRepository {
       }
     }
     if (from < 4) await _createLearn(db);
+    if (from < 5) {
+      await db.execute(
+        'ALTER TABLE users ADD COLUMN auto_advance INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute(
+        "ALTER TABLE users ADD COLUMN tts_voice_name TEXT NOT NULL DEFAULT ''",
+      );
+      await db.execute(
+        "ALTER TABLE users ADD COLUMN tts_voice_locale TEXT NOT NULL DEFAULT ''",
+      );
+    }
   }
 
   /// Vocales, letras y sílabas (con su contenido) y preferencias locales.
@@ -138,7 +159,10 @@ class AppDatabase implements AppRepository {
         image_mode INTEGER NOT NULL DEFAULT 0,
         flexible INTEGER NOT NULL DEFAULT 1,
         helper_buttons INTEGER NOT NULL DEFAULT 0,
-        address_mode INTEGER NOT NULL DEFAULT 0
+        address_mode INTEGER NOT NULL DEFAULT 0,
+        auto_advance INTEGER NOT NULL DEFAULT 0,
+        tts_voice_name TEXT NOT NULL DEFAULT '',
+        tts_voice_locale TEXT NOT NULL DEFAULT ''
       )''');
     await db.execute('''
       CREATE TABLE words(
@@ -475,9 +499,13 @@ class AppDatabase implements AppRepository {
   Future<sync.SyncResult> importSync(
     Map<String, Object?> snapshot, {
     required bool content,
-  }) => db.transaction(
-    (t) => sync.importSnapshot(_SqliteSync(t), snapshot, content: content),
-  );
+  }) async {
+    final result = await db.transaction(
+      (t) => sync.importSnapshot(_SqliteSync(t), snapshot, content: content),
+    );
+    await _fixLetterB(db);
+    return result;
+  }
 }
 
 class _SqliteSync implements sync.SyncBackend {

@@ -19,7 +19,8 @@ const syncColumns = <String, List<String>>{
   ],
   'users': [
     'name', 'photo', 'letter_case', 'error_mode', 'image_mode', //
-    'flexible', 'helper_buttons', 'address_mode',
+    'flexible', 'helper_buttons', 'address_mode', 'auto_advance', //
+    'tts_voice_name', 'tts_voice_locale',
   ],
   'learn_groups': [
     'key', 'section', 'level', 'title', 'position', 'item_count', //

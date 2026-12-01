@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/models.dart';
+import '../theme/app_theme.dart';
 
 /// Fondo degradado del tema con sus emojis flotando.
 class ThemedBackground extends StatefulWidget {
@@ -83,7 +84,14 @@ class _ThemedBackgroundState extends State<ThemedBackground>
               ),
             ),
           ),
-          widget.child,
+          // Letras oscuras sobre el fondo pastel, también en modo oscuro.
+          Theme(
+            data: AppTheme.game(t.accent),
+            child: Material(
+              type: MaterialType.transparency,
+              child: widget.child,
+            ),
+          ),
         ],
       ),
     );
@@ -297,7 +305,9 @@ class Panel extends StatelessWidget {
       borderRadius: BorderRadius.circular(24),
       boxShadow: const [BoxShadow(blurRadius: 10, color: Colors.black12)],
     ),
-    child: child,
+    // Los ListTile pintan su fondo y su ripple en el Material más cercano:
+    // sin este Material transparente, el color del panel los ocultaría.
+    child: Material(type: MaterialType.transparency, child: child),
   );
 }
 

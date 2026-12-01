@@ -3,16 +3,26 @@ import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
 import '../../state/app_state.dart';
+import '../app_card.dart';
+import '../page_header.dart';
 import '../user_editor_screen.dart';
 import '../themes_screen.dart';
 import '../widgets.dart';
 import 'theme_form_screen.dart';
 import 'word_form_screen.dart';
 
+/// Sección del panel.
+enum AdminTab { words, users, themes }
+
 /// Panel de administración con CRUD de palabras, usuarios y temas.
 class AdminDashboardScreen extends StatefulWidget {
   final String username;
-  const AdminDashboardScreen({super.key, required this.username});
+  final AdminTab tab;
+  const AdminDashboardScreen({
+    super.key,
+    required this.username,
+    required this.tab,
+  });
 
   @override
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
@@ -23,6 +33,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   List<AppUser> _users = [];
   Map<int, Map<GameMode, int>> _progress = {};
   bool _loading = true;
+  bool _failed = false;
 
   AppState get _app => context.read<AppState>();
 
@@ -34,31 +45,38 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _load() async {
     final app = _app;
-    await app.load();
-    final words = await app.db.words();
-    final users = await app.db.users();
-    final progress = {
-      for (final u in users) u.id!: await app.db.progressCounts(u.id!),
-    };
-    if (!mounted) return;
-    setState(() {
-      _words = words;
-      _users = users;
-      _progress = progress;
-      _loading = false;
-    });
+    try {
+      await app.load();
+      final words = await app.db.words();
+      final users = await app.db.users();
+      final progress = {
+        for (final u in users) u.id!: await app.db.progressCounts(u.id!),
+      };
+      if (!mounted) return;
+      setState(() {
+        _words = words;
+        _users = users;
+        _progress = progress;
+        _loading = false;
+        _failed = false;
+      });
+    } catch (e) {
+      debugPrint('Panel de administración: $e');
+      if (mounted) setState(() => _failed = true);
+    }
   }
 
   Future<void> _push(Widget screen) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-    _load();
+    if (mounted) _load();
   }
 
   // ---------- Palabras ----------
 
   Widget _wordsTab() {
     return ReorderableListView.builder(
-      padding: const EdgeInsets.only(bottom: 88),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       itemCount: _words.length,
       onReorderItem: (from, to) async {
         setState(() => _words.insert(to, _words.removeAt(from)));
@@ -125,7 +143,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       return const Center(child: Text('Aún no hay usuarios.'));
     }
     return ListView(
-      padding: const EdgeInsets.only(bottom: 88),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       children: [
         for (final u in _users)
           ListTile(
@@ -242,60 +261,69 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 3,
-      child: Builder(
-        builder: (context) {
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('Panel de administración'),
-              actions: [
-                IconButton(
-                  tooltip: 'Cambiar contraseña',
-                  icon: const Icon(Icons.key),
-                  onPressed: _changePassword,
-                ),
-                IconButton(
-                  tooltip: 'Salir',
-                  icon: const Icon(Icons.logout),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-              bottom: TabBar(
-                tabs: [
-                  Tab(
-                    icon: const Icon(Icons.abc),
-                    text: 'Palabras (${_words.length})',
-                  ),
-                  Tab(
-                    icon: const Icon(Icons.people),
-                    text: 'Usuarios (${_users.length})',
-                  ),
-                  const Tab(icon: Icon(Icons.palette), text: 'Temas'),
-                ],
+    final (title, subtitle, action) = switch (widget.tab) {
+      AdminTab.words => (
+        'Palabras',
+        '${_words.length} palabras. Arrastra para cambiar el orden.',
+        'Nueva palabra',
+      ),
+      AdminTab.users => (
+        'Usuarios',
+        '${_users.length} perfiles y su progreso.',
+        'Nuevo usuario',
+      ),
+      AdminTab.themes => (
+        'Temas',
+        'Mascota, colores y frases de cada tema.',
+        'Nuevo tema',
+      ),
+    };
+    return Scaffold(
+      body: ListView(
+        padding: pagePadding(context),
+        children: [
+          PageHeader(
+            title: title,
+            subtitle: subtitle,
+            crumbs: ['Administración', title],
+            actions: [
+              OutlinedButton.icon(
+                onPressed: _changePassword,
+                icon: const Icon(Icons.key_outlined, size: 18),
+                label: const Text('Cambiar contraseña'),
               ),
-            ),
-            body: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : TabBarView(
-                    children: [_wordsTab(), _usersTab(), const ThemeList()],
-                  ),
-            floatingActionButton: FloatingActionButton.extended(
-              icon: const Icon(Icons.add),
-              label: const Text('Añadir'),
-              onPressed: () {
-                switch (DefaultTabController.of(context).index) {
-                  case 0:
-                    _push(const WordFormScreen());
-                  case 1:
-                    _push(const UserEditorScreen());
-                  default:
-                    _push(const ThemeFormScreen());
-                }
+              FilledButton.icon(
+                onPressed: () => _push(switch (widget.tab) {
+                  AdminTab.words => const WordFormScreen(),
+                  AdminTab.users => const UserEditorScreen(),
+                  AdminTab.themes => const ThemeFormScreen(),
+                }),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(action),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
+          if (_failed)
+            Center(
+              child: FilledButton.icon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('No se pudo cargar. Reintentar'),
+              ),
+            )
+          else if (_loading)
+            const Center(child: CircularProgressIndicator())
+          else
+            AppCard(
+              padding: const EdgeInsets.all(8),
+              child: switch (widget.tab) {
+                AdminTab.words => _wordsTab(),
+                AdminTab.users => _usersTab(),
+                AdminTab.themes => const ThemeList(embedded: true),
               },
             ),
-          );
-        },
+        ],
       ),
     );
   }

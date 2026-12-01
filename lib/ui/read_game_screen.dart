@@ -199,9 +199,16 @@ class _ReadGameScreenState extends State<ReadGameScreen> {
 
   void _next() {
     if (_idx + 1 >= _words.length) {
-      _token++;
+      final t = ++_token;
       setState(() => _finishedAll = true);
       _burst.currentState?.fire(count: 40);
+      if (_app.user?.autoAdvance == true) {
+        final navigator = Navigator.of(context);
+        Future.delayed(const Duration(milliseconds: 1200), () {
+          if (_stale(t)) return;
+          navigator.pop(true);
+        });
+      }
     } else {
       _idx++;
       _startWord();

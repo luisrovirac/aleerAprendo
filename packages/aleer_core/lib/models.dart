@@ -71,6 +71,14 @@ class AppUser {
   /// En las frases, llamarle con el trato del tema o por su nombre.
   AddressMode addressMode;
 
+  /// Al terminar una lección o un juego, pasar al siguiente sin pulsar nada.
+  bool autoAdvance;
+
+  /// Voz elegida para la síntesis de voz (nombre y locale del motor).
+  /// Vacío significa la voz predeterminada del sistema.
+  String ttsVoiceName;
+  String ttsVoiceLocale;
+
   AppUser({
     this.id,
     required this.name,
@@ -82,6 +90,9 @@ class AppUser {
     this.flexible = true,
     this.helperButtons = false,
     this.addressMode = AddressMode.theme,
+    this.autoAdvance = false,
+    this.ttsVoiceName = '',
+    this.ttsVoiceLocale = '',
   });
 
   factory AppUser.fromMap(Map<String, Object?> m) => AppUser(
@@ -95,6 +106,9 @@ class AppUser {
     flexible: m['flexible'] == 1,
     helperButtons: m['helper_buttons'] == 1,
     addressMode: _enumAt(AddressMode.values, m['address_mode']),
+    autoAdvance: m['auto_advance'] == 1,
+    ttsVoiceName: (m['tts_voice_name'] as String?) ?? '',
+    ttsVoiceLocale: (m['tts_voice_locale'] as String?) ?? '',
   );
 
   Map<String, Object?> toMap() => {
@@ -108,6 +122,9 @@ class AppUser {
     'flexible': flexible ? 1 : 0,
     'helper_buttons': helperButtons ? 1 : 0,
     'address_mode': addressMode.index,
+    'auto_advance': autoAdvance ? 1 : 0,
+    'tts_voice_name': ttsVoiceName,
+    'tts_voice_locale': ttsVoiceLocale,
   };
 }
 

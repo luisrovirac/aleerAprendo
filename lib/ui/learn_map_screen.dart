@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 import '../core/syllables.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
+import '../theme/app_colors.dart';
+import 'app_card.dart';
 import 'learn_game_screen.dart';
-import 'widgets.dart';
+import 'page_header.dart';
 
 /// Lecciones de una sección, de la más simple a la más compleja. Cada una se
 /// abre al completar la anterior.
@@ -52,8 +54,7 @@ class _LearnMapScreenState extends State<LearnMapScreen> {
 
   Future<void> _open(int i) async {
     final groups = _groups!;
-    final next = await Navigator.push<bool>(
-      context,
+    final next = await Navigator.of(context, rootNavigator: true).push<bool>(
       MaterialPageRoute(
         builder: (_) =>
             LearnGameScreen(group: groups[i], hasNext: i + 1 < groups.length),
@@ -71,7 +72,7 @@ class _LearnMapScreenState extends State<LearnMapScreen> {
     final app = context.watch<AppState>();
     final user = app.user;
     if (user == null) return const SizedBox.shrink();
-    final accent = Color(app.theme.accent);
+    final c = context.colors;
     final groups = _groups;
     // Primera lección sin completar: es la última abierta.
     final current = groups?.indexWhere((g) => !_complete(g)) ?? 0;
@@ -88,34 +89,52 @@ class _LearnMapScreenState extends State<LearnMapScreen> {
               padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
               child: Text(
                 g.level,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                ),
+                style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
-          Card(
-            color: Colors.white.withValues(alpha: locked ? 0.6 : 0.95),
-            child: ListTile(
-              enabled: !locked,
-              onTap: () => _open(i),
-              leading: Text(
-                done ? '⭐' : (locked ? '🔒' : '▶️'),
-                style: const TextStyle(fontSize: 28),
-              ),
-              title: Text(
-                applyCase(g.title, user.letterCase),
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  color: locked ? null : accent,
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Opacity(
+              opacity: locked ? 0.55 : 1,
+              child: AppCard(
+                onTap: locked ? null : () => _open(i),
+                child: Row(
+                  children: [
+                    TintedIcon(
+                      done
+                          ? Icons.star_rounded
+                          : locked
+                          ? Icons.lock_outline
+                          : Icons.play_arrow_rounded,
+                      color: done
+                          ? c.warning
+                          : locked
+                          ? c.textMuted
+                          : null,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            applyCase(g.title, user.letterCase),
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          LinearProgressIndicator(
+                            value: (_done[g.key] ?? 0) / g.itemCount,
+                            minHeight: 6,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              subtitle: LinearProgressIndicator(
-                value: (_done[g.key] ?? 0) / g.itemCount,
-                color: accent,
-                minHeight: 6,
-                borderRadius: BorderRadius.circular(4),
               ),
             ),
           ),
@@ -123,57 +142,40 @@ class _LearnMapScreenState extends State<LearnMapScreen> {
       );
     }
 
+    final title = switch (widget.section) {
+      LearnSection.vowels => 'Las vocales',
+      LearnSection.letters => 'Las letras',
+      LearnSection.syllables => 'Las sílabas',
+    };
     return Scaffold(
-      body: ThemedBackground(
-        theme: app.theme,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Volver',
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  Text(
-                    switch (widget.section) {
-                      LearnSection.vowels => 'Las vocales',
-                      LearnSection.letters => 'El abecedario',
-                      LearnSection.syllables => 'Las sílabas',
-                    },
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ],
+      body: ListView.builder(
+        padding: pagePadding(context),
+        itemCount: 1 + (_error != null ? 1 : groups?.length ?? 1),
+        itemBuilder: (_, i) {
+          if (i == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: PageHeader(
+                title: title,
+                subtitle: 'Completa una lección para abrir la siguiente.',
+                crumbs: ['Aprende', title],
               ),
-              Expanded(
-                child: _error != null
-                    ? Center(
-                        child: FilledButton.icon(
-                          onPressed: _load,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('No se pudo cargar. Reintentar'),
-                        ),
-                      )
-                    : groups == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 640),
-                          child: ListView.builder(
-                            padding: const EdgeInsets.all(12),
-                            itemCount: groups.length,
-                            itemBuilder: (_, i) => tile(i),
-                          ),
-                        ),
-                      ),
+            );
+          }
+          if (_error != null) {
+            return Center(
+              child: FilledButton.icon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh),
+                label: const Text('No se pudo cargar. Reintentar'),
               ),
-            ],
-          ),
-        ),
+            );
+          }
+          if (groups == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return tile(i - 1);
+        },
       ),
     );
   }
